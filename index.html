@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CC Payment Tracker Pro</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
+        body { font-family: 'Inter', sans-serif; }
+        .edit-mode { border: 2px solid #2563eb; background-color: #eff6ff; }
+    </style>
+</head>
+<body class="bg-slate-50 min-h-screen pb-32">
+
+    <nav class="bg-white border-b border-gray-200 py-4 mb-8 sticky top-0 z-10 shadow-sm">
+        <div class="max-w-5xl mx-auto px-6 flex justify-between items-center">
+            <h1 class="text-xl font-bold text-slate-800 flex items-center gap-2">
+                <span class="bg-blue-600 text-white p-1.5 rounded-lg text-sm">💳</span>
+                Payment Manager
+            </h1>
+            <div class="flex gap-3">
+                <select id="yearFilter" onchange="renderTable()" class="bg-white border border-slate-200 text-slate-700 px-3 py-2 rounded-lg text-sm font-semibold outline-none focus:ring-2 focus:ring-blue-500">
+                    <option value="All">All Years</option>
+                </select>
+                <button onclick="exportToFile()" class="bg-slate-100 hover:bg-slate-200 text-slate-700 px-4 py-2 rounded-lg text-sm font-semibold transition-colors">📥 Export</button>
+            </div>
+        </div>
+    </nav>
+
+    <div class="max-w-5xl mx-auto px-6">
+        <div id="formContainer" class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 mb-8 transition-all">
+            <h2 id="formTitle" class="text-sm font-bold text-slate-400 uppercase mb-4">Add New Record</h2>
+            <form id="paymentForm" class="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
+                <input type="hidden" id="editId">
+                <div>
+                    <label class="block text-xs font-bold text-slate-500 mb-2 uppercase">Deadline</label>
+                    <input type="date" id="deadline" required class="w-full px-4 py-2 bg-slate-50 border rounded-xl outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-500 mb-2 uppercase">Amount ($)</label>
+                    <input type="number" id="amount" step="0.01" placeholder="0.00" required class="w-full px-4 py-2 bg-slate-50 border rounded-xl outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-500 mb-2 uppercase">Payment Date</label>
+                    <input type="date" id="paymentDate" class="w-full px-4 py-2 bg-slate-50 border rounded-xl outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
+                <div class="flex gap-2">
+                    <button type="submit" id="submitBtn" class="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-bold py-2.5 rounded-xl transition-all">Add Record</button>
+                    <button type="button" id="cancelBtn" onclick="resetForm()" class="hidden px-4 py-2.5 bg-slate-200 text-slate-600 rounded-xl font-bold">Cancel</button>
+                </div>
+            </form>
+        </div>
+
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+            <table class="w-full text-left">
+                <thead>
+                    <tr class="bg-slate-50 border-b border-slate-200">
+                        <th class="px-6 py-4 w-12"><input type="checkbox" id="selectAll" class="w-4 h-4 rounded"></th>
+                        <th class="px-6 py-4 text-xs font-bold text-slate-400 uppercase cursor-pointer hover:text-blue-600" onclick="toggleSort()">
+                            Deadline <span id="sortIcon" class="ml-1">▼</span>
+                        </th>
+                        <th class="px-6 py-4 text-xs font-bold text-slate-400 uppercase">Amount</th>
+                        <th class="px-6 py-4 text-xs font-bold text-slate-400 uppercase">Status</th>
+                        <th class="px-6 py-4 text-xs font-bold text-slate-400 uppercase text-right">Actions</th>
+                    </tr>
+                </thead>
+                <tbody id="paymentTableBody" class="divide-y divide-slate-100 text-slate-700"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 py-4 px-6 shadow-lg">
+        <div class="max-w-5xl mx-auto flex justify-between items-center">
+            <div>
+                <span class="text-slate-500 text-sm">Selected Total:</span>
+                <span id="selectedTotal" class="text-2xl font-bold text-blue-600 ml-2">$0.00</span>
+            </div>
+            <p class="text-xs text-slate-400">Manage your payments efficiently.</p>
+        </div>
+    </div>
+
+    <script>
+        let payments = JSON.parse(localStorage.getItem('cc_payments_v5')) || [];
+        let sortDirection = 'desc';
+        
+        const tableBody = document.getElementById('paymentTableBody');
+        const selectedTotalEl = document.getElementById('selectedTotal');
+        const yearFilter = document.getElementById('yearFilter');
+        const paymentForm = document.getElementById('paymentForm');
+        const submitBtn = document.getElementById('submitBtn');
+        const cancelBtn = document.getElementById('cancelBtn');
+        const formContainer = document.getElementById('formContainer');
+        const formTitle = document.getElementById('formTitle');
+
+        function init() {
+            updateYearDropdown();
+            renderTable();
+        }
+
+        function updateYearDropdown() {
+            const years = [...new Set(payments.map(p => p.deadline.split('-')[0]))].sort((a, b) => b - a);
+            const currentYear = yearFilter.value;
+            yearFilter.innerHTML = '<option value="All">All Years</option>';
+            years.forEach(year => {
+                const opt = document.createElement('option');
+                opt.value = year; opt.textContent = year;
+                yearFilter.appendChild(opt);
+            });
+            yearFilter.value = currentYear;
+        }
+
+        function toggleSort() {
+            sortDirection = sortDirection === 'desc' ? 'asc' : 'desc';
+            document.getElementById('sortIcon').textContent = sortDirection === 'desc' ? '▼' : '▲';
+            renderTable();
+        }
+
+        function renderTable() {
+            tableBody.innerHTML = '';
+            const selectedYear = yearFilter.value;
+
+            let displayData = payments.filter(p => selectedYear === 'All' || p.deadline.startsWith(selectedYear));
+            displayData.sort((a, b) => {
+                const res = new Date(a.deadline) - new Date(b.deadline);
+                return sortDirection === 'desc' ? -res : res;
+            });
+
+            displayData.forEach(p => {
+                const row = document.createElement('tr');
+                row.className = "hover:bg-blue-50/30 transition-colors";
+                const amountFormatted = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(p.amount);
+                const status = p.paymentDate ? `Paid (${p.paymentDate})` : 'Pending';
+                const statusColor = p.paymentDate ? 'text-green-600 bg-green-50' : 'text-amber-600 bg-amber-50';
+
+                row.innerHTML = `
+                    <td class="px-6 py-4"><input type="checkbox" class="payment-checkbox w-4 h-4 rounded" data-amount="${p.amount}" onchange="calculateTotal()"></td>
+                    <td class="px-6 py-4 font-semibold text-slate-900">${p.deadline}</td>
+                    <td class="px-6 py-4 font-mono">${amountFormatted}</td>
+                    <td class="px-6 py-4"><span class="px-2 py-1 rounded-md text-xs font-bold ${statusColor}">${status}</span></td>
+                    <td class="px-6 py-4 text-right space-x-3">
+                        <button onclick="startEdit('${p.id}')" class="text-blue-400 hover:text-blue-600 transition-colors">✎</button>
+                        <button onclick="deleteRecord('${p.id}')" class="text-slate-300 hover:text-red-500 transition-colors">✕</button>
+                    </td>
+                `;
+                tableBody.appendChild(row);
+            });
+            calculateTotal();
+        }
+
+        // --- EDIT LOGIC ---
+        function startEdit(id) {
+            const record = payments.find(p => p.id === id);
+            if (!record) return;
+
+            // Fill form
+            document.getElementById('editId').value = record.id;
+            document.getElementById('deadline').value = record.deadline;
+            document.getElementById('amount').value = record.amount;
+            document.getElementById('paymentDate').value = record.paymentDate || '';
+
+            // Update UI
+            formContainer.classList.add('edit-mode');
+            formTitle.textContent = "Editing Record";
+            submitBtn.textContent = "Update Record";
+            submitBtn.classList.replace('bg-blue-600', 'bg-green-600');
+            cancelBtn.classList.remove('hidden');
+            
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        function resetForm() {
+            paymentForm.reset();
+            document.getElementById('editId').value = '';
+            formContainer.classList.remove('edit-mode');
+            formTitle.textContent = "Add New Record";
+            submitBtn.textContent = "Add Record";
+            submitBtn.classList.replace('bg-green-600', 'bg-blue-600');
+            cancelBtn.classList.add('hidden');
+        }
+
+        paymentForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const editId = document.getElementById('editId').value;
+            const data = {
+                deadline: document.getElementById('deadline').value,
+                amount: parseFloat(document.getElementById('amount').value),
+                paymentDate: document.getElementById('paymentDate').value
+            };
+
+            if (editId) {
+                // Update existing
+                const index = payments.findIndex(p => p.id === editId);
+                payments[index] = { ...payments[index], ...data };
+            } else {
+                // Add new
+                payments.push({ id: Date.now().toString(), ...data });
+            }
+
+            saveData();
+            updateYearDropdown();
+            resetForm();
+        });
+
+        // --- HELPERS ---
+        function calculateTotal() {
+            const checkboxes = document.querySelectorAll('.payment-checkbox:checked');
+            let total = Array.from(checkboxes).reduce((sum, cb) => sum + parseFloat(cb.getAttribute('data-amount')), 0);
+            selectedTotalEl.innerText = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(total);
+        }
+
+        function deleteRecord(id) {
+            if (confirm('Delete record?')) {
+                payments = payments.filter(p => p.id !== id);
+                saveData();
+                updateYearDropdown();
+            }
+        }
+
+        function exportToFile() {
+            let text = "CC REPORT\n" + payments.map(p => `${p.deadline} | $${p.amount} | ${p.paymentDate || 'PENDING'}`).join('\n');
+            const blob = new Blob([text], { type: 'text/plain' });
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(blob);
+            link.download = 'CC_Report.txt';
+            link.click();
+        }
+
+        function saveData() {
+            localStorage.setItem('cc_payments_v5', JSON.stringify(payments));
+            renderTable();
+        }
+
+        document.getElementById('selectAll').addEventListener('change', (e) => {
+            document.querySelectorAll('.payment-checkbox').forEach(box => box.checked = e.target.checked);
+            calculateTotal();
+        });
+
+        init();
+    </script>
+</body>
+</html>
